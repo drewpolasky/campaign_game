@@ -132,7 +132,12 @@ export default function Play() {
   async function submit() {
     if (!info || overBudget) return
     const wk = status?.current_week
-    const msg = `End your turn${wk ? ` for week ${wk}` : ''}? Your moves will be locked in and submitted to the other players.`
+    const offBallot = [...new Set([...Object.keys(move.campaigning), ...Object.keys(move.ads)])]
+      .filter((s) => !(state.states[s].organizations[idx] > 0) && !move.orgs[s])
+    const msg = `End your turn${wk ? ` for week ${wk}` : ''}? Your moves will be locked in and submitted to the other players.` +
+      (offBallot.length
+        ? `\n\nYou're not on the ballot in ${offBallot.join(', ')}, so support you build there won't count in the vote.`
+        : '')
     if (!window.confirm(msg)) return
     setBusy(true); setError('')
     try {
@@ -196,7 +201,7 @@ export default function Play() {
           <button className="secondary small" onClick={() => setShowHistory(false)}>← Back to game</button>
         </div>
         <History matchId={info.match_id} token={token} seats={state.config.seats}
-          mySeat={seat} gameOver={gameOver} />
+          states={state.states} mySeat={seat} gameOver={gameOver} />
       </div>
     )
   }
@@ -218,7 +223,7 @@ export default function Play() {
         <IssueBanner issue={state.config.issues[state.event_of_week]} me={me} eventIdx={state.event_of_week} />
       )}
       {Object.keys(state.week_results?._state_results || {}).length > 0 && (
-        <LastWeek results={state.week_results} seats={state.config.seats} />
+        <LastWeek results={state.week_results} seats={state.config.seats} states={state.states} />
       )}
 
       {gameOver ? (
@@ -461,7 +466,7 @@ function Spectator({ state, status, onAdvance }) {
         <p className="muted small" style={{ textAlign: 'center', marginTop: 6 }}>Colored by current leader · auto-refreshing</p>
       </div>
       {Object.keys(state.week_results?._state_results || {}).length > 0 && (
-        <LastWeek results={state.week_results} seats={state.config.seats} />
+        <LastWeek results={state.week_results} seats={state.config.seats} states={state.states} />
       )}
       {gameOver && <FinalResults state={state} />}
     </div>
@@ -644,6 +649,13 @@ function StateDetail({ name, state, idx, move, onClose, setCampaign, setAd, setO
       </div>
       {align && <p className={align.cls + ' small'} style={{ marginTop: 6 }}>{align.text}</p>}
       {past && <p className="muted small">This state has already voted.</p>}
+      {myOrg + pendingOrg === 0 && (
+        <p className="error small" style={{ marginTop: 6 }}>
+          {past
+            ? `You weren't on the ballot in ${name}, so you got no votes here.`
+            : `You're not on the ballot in ${name}. Support you build here won't count in the vote unless you get on the ballot before it votes in week ${week}.`}
+        </p>
+      )}
       {!past && (
         <div className="row" style={{ margin: '10px 0' }}>
           <span className="muted small">Organization tier {myOrg}{pendingOrg ? ` → ${myOrg + pendingOrg}` : ''}</span>
@@ -701,7 +713,26 @@ function StateDetail({ name, state, idx, move, onClose, setCampaign, setAd, setO
   )
 }
 
-function LastWeek({ results, seats }) {
+// Seats with support in a state but no organization there: they weren't on
+// its ballot, so they got no votes.
+function offBallotSeats(stateObj) {
+  const support = stateObj?.support || []
+  return support.map((_, i) => i + 1)
+    .filter((seat) => support[seat - 1] > 0 && !(stateObj.organizations?.[seat - 1] > 0))
+}
+
+function VoteShare({ result, stateObj, nameOf }) {
+  const off = offBallotSeats(stateObj)
+  return (
+    <td className="muted small">
+      {Object.entries(result.percentages).filter(([, p]) => p > 0)
+        .map(([s, p]) => `${nameOf(Number(s))} ${p}%`).join(' · ')}
+      {off.length > 0 && ` · not on ballot: ${off.map(nameOf).join(', ')}`}
+    </td>
+  )
+}
+
+function LastWeek({ results, seats, states }) {
   const nameOf = (s) => seats.find((x) => x.seat === s)?.name || `Seat ${s}`
   const stateResults = results._state_results || {}
   return (
@@ -714,10 +745,7 @@ function LastWeek({ results, seats }) {
             <tr key={sname}>
               <td>{sname}</td>
               <td><span className="leader-dot" style={{ background: SEAT_COLORS[r.winner - 1] }} />{nameOf(r.winner)}</td>
-              <td className="muted small">
-                {Object.entries(r.percentages).filter(([, p]) => p > 0)
-                  .map(([s, p]) => `${nameOf(Number(s))} ${p}%`).join(' · ')}
-              </td>
+              <VoteShare result={r} stateObj={states[sname]} nameOf={nameOf} />
             </tr>
           ))}
         </tbody>
@@ -778,7 +806,7 @@ function MoveByState({ title, mv, open }) {
   )
 }
 
-function History({ matchId, token, seats, mySeat, gameOver }) {
+function History({ matchId, token, seats, states, mySeat, gameOver }) {
   const [log, setLog] = useState(null)
   const [err, setErr] = useState('')
   useEffect(() => {
@@ -811,7 +839,7 @@ function History({ matchId, token, seats, mySeat, gameOver }) {
                       <tr key={sname}>
                         <td>{sname}</td>
                         <td><span className="leader-dot" style={{ background: SEAT_COLORS[r.winner - 1] }} />{nameOf(r.winner)}</td>
-                        <td className="muted small">{Object.entries(r.percentages).filter(([, p]) => p > 0).map(([s, p]) => `${nameOf(Number(s))} ${p}%`).join(' · ')}</td>
+                        <VoteShare result={r} stateObj={states[sname]} nameOf={nameOf} />
                       </tr>
                     ))}
                   </tbody>

@@ -36,9 +36,11 @@ function stateTooltip(state, name, issueIdx) {
   if (winner != null) lines.push(`Won by: ${seatName(state, winner)}`)
   const pcts = supportPercents(st.support)
   if (pcts.length) {
+    // Votes only go to candidates with an organization in the state.
+    const ballot = (i) => (st.organizations?.[i] > 0 ? '' : ' (not on ballot)')
     const leader = st.support.indexOf(Math.max(...st.support))
-    lines.push(`Leader: ${seatName(state, leader + 1)}`)
-    pcts.forEach((p, i) => lines.push(`  ${seatName(state, i + 1)}: ${p.toFixed(1)}%`))
+    lines.push(`Leader: ${seatName(state, leader + 1)}${ballot(leader)}`)
+    pcts.forEach((p, i) => lines.push(`  ${seatName(state, i + 1)}: ${p.toFixed(1)}%${ballot(i)}`))
   } else {
     lines.push('No polling data yet')
   }
